@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Stores user streak and profile information",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "User email (immutable)"
+        },
+        "streak": {
+          "type": "number",
+          "description": "Current consecutive days of achieving goals"
+        },
+        "longestStreak": {
+          "type": "number",
+          "description": "Longest recorded continuous streak"
+        },
+        "lastCompletedDate": {
+          "type": "string",
+          "description": "The date string (YYYY-MM-DD) the user last completed their core tasks"
+        }
+      },
+      "required": [
+        "email",
+        "streak",
+        "longestStreak",
+        "lastCompletedDate"
+      ]
+    },
+    "DailyLog": {
+      "title": "DailyLog",
+      "description": "Stores the completion state of tasks for a given day",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "description": "The date string representing this log (e.g., '2026-04-18')"
+        },
+        "completedTasks": {
+          "type": "array",
+          "description": "Array of task IDs that have been completed",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "date",
+        "completedTasks"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/User"
+      },
+      "description": "User profiles containing streak data"
+    },
+    "/users/{userId}/logs/{dateId}": {
+      "schema": {
+        "$ref": "#/entities/DailyLog"
+      },
+      "description": "Per-day logging of task completions per user"
+    }
+  }
+}
