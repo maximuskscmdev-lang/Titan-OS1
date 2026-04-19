@@ -79,13 +79,50 @@ export function Dashboard({ user }: DashboardProps) {
     return () => unsubscribe();
   }, [user.uid, todayStr, userData]);
 
-  const toggleTask = async (taskId: string) => {
+  const isTaskCompleted = (task: typeof TITAN_TASKS[0], completedArr: string[]) => {
+    if (task.subtasks) {
+      return task.subtasks.every(st => completedArr.includes(st.id));
+    }
+    return completedArr.includes(task.id);
+  };
+
+  const getCompletedMainTasksCount = (completedArr: string[]) => {
+    return TITAN_TASKS.filter(task => isTaskCompleted(task, completedArr)).length;
+  };
+
+  const toggleTask = async (targetId: string, isSubtask: boolean = false) => {
     if (loading) return;
     
-    const wasCompleted = completedTasks.includes(taskId);
-    const newCompleted = wasCompleted
-      ? completedTasks.filter(id => id !== taskId)
-      : [...completedTasks, taskId];
+    let newCompleted = [...completedTasks];
+
+    if (isSubtask) {
+        if (newCompleted.includes(targetId)) {
+            newCompleted = newCompleted.filter(id => id !== targetId);
+        } else {
+            newCompleted.push(targetId);
+        }
+    } else {
+        const task = TITAN_TASKS.find(t => t.id === targetId);
+        if(!task) return;
+        
+        const currentlyCompleted = isTaskCompleted(task, newCompleted);
+        if (currentlyCompleted) {
+            if (task.subtasks) {
+                const subIds = task.subtasks.map(st => st.id);
+                newCompleted = newCompleted.filter(id => !subIds.includes(id));
+            } else {
+                newCompleted = newCompleted.filter(id => id !== targetId);
+            }
+        } else {
+            if (task.subtasks) {
+                task.subtasks.forEach(st => {
+                    if (!newCompleted.includes(st.id)) newCompleted.push(st.id);
+                });
+            } else {
+                if (!newCompleted.includes(targetId)) newCompleted.push(targetId);
+            }
+        }
+    }
 
     // Optimistic UI
     setCompletedTasks(newCompleted);
@@ -95,7 +132,10 @@ export function Dashboard({ user }: DashboardProps) {
     await updateDoc(logRef, { completedTasks: newCompleted });
 
     // Check streak rules
-    if (!wasCompleted && newCompleted.length === TITAN_TASKS.length && userData) {
+    const previousCompletedCount = getCompletedMainTasksCount(completedTasks);
+    const newCompletedCount = getCompletedMainTasksCount(newCompleted);
+
+    if (previousCompletedCount < TITAN_TASKS.length && newCompletedCount === TITAN_TASKS.length && userData) {
       await awardStreak(userData);
     }
   };
@@ -138,7 +178,8 @@ export function Dashboard({ user }: DashboardProps) {
     );
   }
 
-  const progress = Math.round((completedTasks.length / TITAN_TASKS.length) * 100);
+  const completedTasksCount = getCompletedMainTasksCount(completedTasks);
+  const progress = Math.round((completedTasksCount / TITAN_TASKS.length) * 100);
 
   return (
     <div className="min-h-screen bg-[#030303] text-slate-200 pb-24 relative selection:bg-emerald-500/30">
@@ -209,7 +250,7 @@ export function Dashboard({ user }: DashboardProps) {
             />
           </div>
           <p className="text-xs text-zinc-500 font-mono mt-3">
-            {completedTasks.length} / {TITAN_TASKS.length} VECTORS EXECUTED
+            {completedTasksCount} / {TITAN_TASKS.length} VECTORS EXECUTED
           </p>
         </div>
 
@@ -223,7 +264,7 @@ export function Dashboard({ user }: DashboardProps) {
           <div className="absolute top-8 bottom-0 left-[2.25rem] w-px bg-gradient-to-b from-zinc-800 via-zinc-800 to-transparent" />
           
           {TITAN_TASKS.map((task, idx) => {
-            const isCompleted = completedTasks.includes(task.id);
+            const isCompleted = isTaskCompleted(task, completedTasks);
             const showPhase = idx === 0 || TITAN_TASKS[idx - 1].phase !== task.phase;
 
             return (
@@ -237,50 +278,81 @@ export function Dashboard({ user }: DashboardProps) {
                 
                 <div 
                   className={cn(
-                    "group flex items-start gap-4 p-4 rounded-2xl border transition-all cursor-pointer overflow-hidden relative",
+                    "group p-4 rounded-2xl border transition-all relative overflow-hidden",
                     isCompleted 
                       ? "bg-zinc-900/20 border-emerald-900/30 opacity-60 hover:opacity-80" 
                       : "bg-zinc-900/50 border-zinc-800/50 hover:border-zinc-700 hover:bg-zinc-800/50"
                   )}
-                  onClick={() => toggleTask(task.id)}
                 >
                   {isCompleted && (
                     <div className="absolute inset-0 bg-emerald-500/5 pointer-events-none" />
                   )}
 
-                  <div className="flex-shrink-0 mt-1 relative z-10 w-10 flex justify-center">
-                    <div className={cn(
-                      "h-6 w-6 rounded-md border flex items-center justify-center transition-all duration-300",
-                      isCompleted 
-                        ? "bg-emerald-500 border-emerald-500 text-black scale-95" 
-                        : "bg-zinc-950 border-zinc-700 text-transparent group-hover:border-emerald-500/50"
-                    )}>
-                      <Check className="h-4 w-4" strokeWidth={3} />
+                  <div className="flex items-start gap-4">
+                    <div 
+                      className="flex-shrink-0 mt-1 relative z-10 w-10 flex justify-center cursor-pointer"
+                      onClick={() => toggleTask(task.id, false)}
+                    >
+                      <div className={cn(
+                        "h-6 w-6 rounded-md border flex items-center justify-center transition-all duration-300",
+                        isCompleted 
+                          ? "bg-emerald-500 border-emerald-500 text-black scale-95" 
+                          : "bg-zinc-950 border-zinc-700 text-transparent hover:border-emerald-500/50"
+                      )}>
+                        <Check className="h-4 w-4" strokeWidth={3} />
+                      </div>
+                    </div>
+                    
+                    <div className="flex-grow relative z-10">
+                      <div className="flex items-baseline justify-between gap-4 mb-1">
+                        <h4 className={cn(
+                          "font-semibold text-sm",
+                          isCompleted ? "text-zinc-500 line-through decoration-emerald-500/30" : "text-zinc-200"
+                        )}>
+                          {task.title}
+                        </h4>
+                        <span className={cn(
+                          "text-xs font-mono shrink-0 px-2 py-0.5 rounded text-zinc-400 bg-zinc-950 border cursor-default",
+                          isCompleted ? "border-emerald-900/50 text-emerald-600/50" : "border-zinc-800"
+                        )}>
+                          {task.time}
+                        </span>
+                      </div>
+                      <p className={cn(
+                        "text-sm leading-relaxed",
+                        isCompleted ? "text-zinc-600" : "text-zinc-400 group-hover:text-zinc-300 transition-colors"
+                      )}>
+                        {task.description}
+                      </p>
                     </div>
                   </div>
-                  
-                  <div className="flex-grow relative z-10">
-                    <div className="flex items-baseline justify-between gap-4 mb-1">
-                      <h4 className={cn(
-                        "font-semibold text-sm",
-                        isCompleted ? "text-zinc-500 line-through decoration-emerald-500/30" : "text-zinc-200"
-                      )}>
-                        {task.title}
-                      </h4>
-                      <span className={cn(
-                        "text-xs font-mono shrink-0 px-2 py-0.5 rounded text-zinc-400 bg-zinc-950 border",
-                        isCompleted ? "border-emerald-900/50 text-emerald-600/50" : "border-zinc-800"
-                      )}>
-                        {task.time}
-                      </span>
+
+                  {task.subtasks && (
+                    <div className="mt-4 pt-3 border-t border-zinc-800/50 pl-14 flex flex-col gap-2">
+                       {task.subtasks.map(st => {
+                          const isStCompleted = completedTasks.includes(st.id);
+                          return (
+                            <div 
+                              key={st.id} 
+                              className="flex items-center gap-3 cursor-pointer group/st relative z-10"
+                              onClick={() => toggleTask(st.id, true)}
+                            >
+                               <div className={cn(
+                                 "h-5 w-5 rounded border flex items-center justify-center transition-all", 
+                                 isStCompleted ? "bg-emerald-500 border-emerald-500 text-black scale-95" : "bg-zinc-950 border-zinc-700 text-transparent group-hover/st:border-emerald-500/50"
+                               )}>
+                                 <Check className="h-3 w-3" strokeWidth={3} />
+                               </div>
+                               <span className={cn(
+                                 "text-sm transition-colors", 
+                                 isStCompleted ? "text-zinc-500 line-through decoration-emerald-500/30" : "text-zinc-300 group-hover/st:text-zinc-100"
+                               )}>{st.title}</span>
+                            </div>
+                          )
+                       })}
                     </div>
-                    <p className={cn(
-                      "text-sm leading-relaxed",
-                      isCompleted ? "text-zinc-600" : "text-zinc-400 group-hover:text-zinc-300 transition-colors"
-                    )}>
-                      {task.description}
-                    </p>
-                  </div>
+                  )}
+
                 </div>
               </motion.div>
             );
